@@ -21,6 +21,8 @@ jobs:
           curl -sL -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
           unzip -o -q /tmp/xray.zip xray -d bin && chmod +x bin/xray
       - name: Fetch, test and build subscription
+        env:
+          GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
         run: python pipeline.py
       - name: Commit output
         run: |
