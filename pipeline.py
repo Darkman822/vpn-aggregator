@@ -61,12 +61,33 @@ def main():
     # on Samad's Irancell (vless/vmess); keep the original top-100 window
     window = healthy[:MAX_OUTPUT]
     main_pool = [(l, c) for l, c in window if c["protocol"] == "shadowsocks"]
+    # simple country-based names: SS-DE-1, SS-NL-2, ...
+    import socket as _socket, urllib.request as _ur
+    def _country_map(pool):
+        ips = {}
+        for _, c in pool:
+            try: ips[c["server"]] = _socket.gethostbyname(c["server"])
+            except Exception: ips[c["server"]] = None
+        uniq = sorted({ip for ip in ips.values() if ip})
+        cc = {}
+        for i in range(0, len(uniq), 100):
+            try:
+                req = _ur.Request("http://ip-api.com/batch?fields=query,countryCode",
+                    data=json.dumps(uniq[i:i+100]).encode(),
+                    headers={"Content-Type": "application/json"})
+                for row in json.loads(_ur.urlopen(req, timeout=20).read()):
+                    cc[row["query"]] = row.get("countryCode") or "XX"
+            except Exception:
+                pass
+        return {srv: cc.get(ip, "XX") for srv, ip in ips.items()}
+    countries = _country_map(main_pool)
+    counters = {}
     lines = []
     for latency, c in main_pool:
         raw = c["raw"].split("#")[0]
-        mbps = speeds.get(id(c))
-        tag = f"{mbps}Mbps" if mbps else f"{int(latency)}ms"
-        lines.append(f"{raw}#{c['protocol']}-{tag}")
+        cc = countries.get(c["server"], "XX")
+        counters[cc] = counters.get(cc, 0) + 1
+        lines.append(f"{raw}#SS-{cc}-{counters[cc]}")
     with open("output/sub.txt", "w") as f:
         f.write(base64.b64encode("\n".join(lines).encode()).decode())
     with open("output/sub-plain.txt", "w") as f:
