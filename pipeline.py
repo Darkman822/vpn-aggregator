@@ -101,8 +101,9 @@ def main():
     state = {fp: v for fp, v in state.items()
              if fp in alive and now - v["tested_at"] < 7 * 86400}
 
-    fresh = [(v["tci_ms"] or 9999, v) for v in state.values()
-             if v["ok"] and now - v["tested_at"] < FRESH_HOURS * 3600]
+    fresh = [(v["tci_ms"], v) for v in state.values()
+             if v["ok"] and v["tci_ms"] and v["tci_ms"] <= 200
+             and now - v["tested_at"] < FRESH_HOURS * 3600]
     fresh.sort(key=lambda x: x[0])
     with ThreadPoolExecutor(max_workers=20) as ex:
         countries = list(ex.map(lambda item: country_of(item[1]["server"]),
