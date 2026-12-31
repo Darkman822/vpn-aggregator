@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T10:04:57Z",
+  "updated_at": "2026-12-31T10:13:26Z",
   "sources": {
     "morpheusadam verified-iran": 47,
     "0xRadikal iran": 124,
@@ -7,9 +7,9 @@
     "barry-far Sub1": 292,
     "SylphNet": 1836
   },
-  "unique": 2673,
-  "tested": 2673,
-  "healthy": 2267,
+  "unique": 2671,
+  "tested": 2671,
+  "healthy": 2265,
   "output": 100,
-  "tci_reachable": 5
+  "tci_reachable": 3
 }
