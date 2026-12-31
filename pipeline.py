@@ -57,10 +57,10 @@ def main():
     # output pool = ALL healthy configs latency-sorted, not just speed-tested 150
     total_healthy = len(healthy)
     os.makedirs("output", exist_ok=True)
-    # Samad on Irancell: only Shadowsocks configs ping; main output is SS-first
-    ss_pool = [(l, c) for l, c in healthy if c["protocol"] == "shadowsocks"]
-    other_pool = [(l, c) for l, c in healthy if c["protocol"] != "shadowsocks"]
-    main_pool = (ss_pool + other_pool)[:MAX_OUTPUT]
+    # previous mixed latency-ranked output, minus protocols that did not ping
+    # on Samad's Irancell (vless/vmess); keep the original top-100 window
+    window = healthy[:MAX_OUTPUT]
+    main_pool = [(l, c) for l, c in window if c["protocol"] == "shadowsocks"]
     lines = []
     for latency, c in main_pool:
         raw = c["raw"].split("#")[0]
