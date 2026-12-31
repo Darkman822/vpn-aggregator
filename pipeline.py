@@ -66,10 +66,34 @@ def main():
         f.write(base64.b64encode("\n".join(lines).encode()).decode())
     with open("output/sub-plain.txt", "w") as f:
         f.write("\n".join(lines))
+    # Iran reachability: TCP ping from the TCI probe via Globalping (budget 50/run)
+    iran_lines = []
+    try:
+        from app import globalping
+        top = measured[:50]
+        def tci(item):
+            latency, c, mbps = item
+            try:
+                res = globalping.tcp_ping_measurement(c["server"], c["port"],
+                                                      asn=58224, country="IR", limit=1)
+                ok = bool(res and res[0]["ok"] and res[0]["asn"] == 58224)
+                return item, ok, (res[0]["latency_ms"] if res else None)
+            except Exception:
+                return item, False, None
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            for (latency, c, mbps), ok, tci_ms in ex.map(tci, top):
+                if ok:
+                    raw = c["raw"].split("#")[0]
+                    iran_lines.append(f"{raw}#{c['protocol']}-{mbps}Mbps-tci{int(tci_ms)}ms")
+        print(f"TCI reachable: {len(iran_lines)}/50")
+    except Exception as e:
+        print("globalping step failed", e)
+    with open("output/sub-iran.txt", "w") as f:
+        f.write(base64.b64encode("\n".join(iran_lines).encode()).decode())
     stats = dict(updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                  sources=per_source, unique=len(configs),
                  tested=len(batch), healthy=len(healthy),
-                 output=len(lines))
+                 output=len(lines), tci_reachable=len(iran_lines))
     with open("output/stats.json", "w") as f:
         json.dump(stats, f, indent=2)
     print(json.dumps(stats))
