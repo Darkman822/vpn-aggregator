@@ -1,0 +1,65 @@
+"""Stateless pipeline for GitHub Actions: fetch -> dedupe -> real Xray test
+-> write output subscription files. No server, no database needed."""
+import base64, json, os, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from concurrent.futures import ThreadPoolExecutor
+from app import fetcher, tester
+from app.parser import parse_subscription
+
+SOURCES = [
+    ("morpheusadam verified-iran", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/verified-iran.txt"),
+    ("0xRadikal iran", "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/iran/configs_base64.txt"),
+    ("CAA iran-verified", "https://raw.githubusercontent.com/CAA-Family/CAA_V2ray/main/splitted/iran-verified-base64.txt"),
+    ("barry-far Sub1", "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt"),
+    ("SylphNet", "https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/refs/heads/main/sub/sub.txt"),
+]
+MAX_TEST = int(os.environ.get("MAX_TEST", "600"))
+CONCURRENCY = int(os.environ.get("CONCURRENCY", "30"))
+MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
+
+def main():
+    seen, configs, per_source = {}, [], {}
+    for name, url in SOURCES:
+        try:
+            body = fetcher.fetch(url)["body"]
+            parsed = parse_subscription(body)
+        except Exception as e:
+            print(f"{name}: fetch failed {e}"); per_source[name] = 0; continue
+        per_source[name] = len(parsed)
+        for c in parsed:
+            if c["fingerprint"] not in seen:
+                seen[c["fingerprint"]] = c; configs.append(c)
+    print(f"unique configs: {len(configs)} from {per_source}")
+    # Iran-verified sources first, then the rest; cap the test batch
+    batch = configs[:MAX_TEST]
+    def check(c):
+        tcp = tester.tcp_test(c["server"], c["port"], timeout=4)
+        if not tcp["ok"]: return c, None
+        res = tester.xray_test(c["raw"], timeout=10)
+        return c, res
+    healthy = []
+    with ThreadPoolExecutor(max_workers=CONCURRENCY) as ex:
+        for c, res in ex.map(check, batch):
+            if res and res["ok"]:
+                healthy.append((res["latency_ms"], c))
+    healthy.sort(key=lambda x: x[0])
+    print(f"healthy: {len(healthy)}/{len(batch)} tested")
+    os.makedirs("output", exist_ok=True)
+    lines = []
+    for latency, c in healthy[:MAX_OUTPUT]:
+        raw = c["raw"].split("#")[0]
+        lines.append(f"{raw}#{c['protocol']}-{int(latency)}ms")
+    with open("output/sub.txt", "w") as f:
+        f.write(base64.b64encode("\n".join(lines).encode()).decode())
+    with open("output/sub-plain.txt", "w") as f:
+        f.write("\n".join(lines))
+    stats = dict(updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                 sources=per_source, unique=len(configs),
+                 tested=len(batch), healthy=len(healthy),
+                 output=len(lines))
+    with open("output/stats.json", "w") as f:
+        json.dump(stats, f, indent=2)
+    print(json.dumps(stats))
+
+if __name__ == "__main__":
+    main()
