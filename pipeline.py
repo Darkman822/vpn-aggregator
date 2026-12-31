@@ -13,9 +13,9 @@ SOURCES = [
     ("barry-far Sub1", "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt"),
     ("SylphNet", "https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/refs/heads/main/sub/sub.txt"),
 ]
-MAX_TEST = int(os.environ.get("MAX_TEST", "600"))
-CONCURRENCY = int(os.environ.get("CONCURRENCY", "30"))
-MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
+MAX_TEST = int(os.environ.get("MAX_TEST", "3000"))
+CONCURRENCY = int(os.environ.get("CONCURRENCY", "50"))
+MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "50"))
 
 def main():
     seen, configs, per_source = {}, [], {}
@@ -44,11 +44,24 @@ def main():
                 healthy.append((res["latency_ms"], c))
     healthy.sort(key=lambda x: x[0])
     print(f"healthy: {len(healthy)}/{len(batch)} tested")
+    # speed-test the 150 lowest-latency configs; rank by real throughput
+    candidates = healthy[:150]
+    def speed(item):
+        latency, c = item
+        return latency, c, tester.speed_test(c["raw"], timeout=15)
+    with ThreadPoolExecutor(max_workers=25) as ex:
+        measured = list(ex.map(speed, candidates))
+    measured.sort(key=lambda x: (-(x[2] or 0), x[0]))
+    print("top speeds Mbps:", [m[2] for m in measured[:10]])
+    healthy = [(lat, c) for lat, c, _ in measured]
+    speeds = {id(c): mbps for _, c, mbps in measured}
     os.makedirs("output", exist_ok=True)
     lines = []
     for latency, c in healthy[:MAX_OUTPUT]:
         raw = c["raw"].split("#")[0]
-        lines.append(f"{raw}#{c['protocol']}-{int(latency)}ms")
+        mbps = speeds.get(id(c))
+        tag = f"{mbps}Mbps" if mbps else f"{int(latency)}ms"
+        lines.append(f"{raw}#{c['protocol']}-{tag}")
     with open("output/sub.txt", "w") as f:
         f.write(base64.b64encode("\n".join(lines).encode()).decode())
     with open("output/sub-plain.txt", "w") as f:
