@@ -1,9 +1,13 @@
-"""Stateless pipeline for GitHub Actions: fetch -> dedupe -> real Xray test
--> write output subscription files. No server, no database needed."""
-import base64, json, os, sys, time
+"""Iran-side testing only: configs are tested exclusively from Globalping's
+TCI (Iran Telecommunication Company, AS58224) probe in Tehran via TCP ping.
+No tunnel test from the GitHub runner: results from outside Iran do not
+match what works inside Iran. State accumulates in output/state.json so
+each hourly run tests the next slice within Globalping's rate budget
+(250 tests/hour unauthenticated; we use at most 200)."""
+import base64, json, os, socket, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from concurrent.futures import ThreadPoolExecutor
-from app import fetcher, tester
+from app import fetcher, globalping
 from app.parser import parse_subscription
 
 SOURCES = [
@@ -13,122 +17,95 @@ SOURCES = [
     ("barry-far Sub1", "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt"),
     ("SylphNet", "https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/refs/heads/main/sub/sub.txt"),
 ]
-MAX_TEST = int(os.environ.get("MAX_TEST", "3000"))
-CONCURRENCY = int(os.environ.get("CONCURRENCY", "50"))
+BUDGET = int(os.environ.get("GLOBALPING_BUDGET", "200"))
 MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
+STATE_PATH = "output/state.json"
+FRESH_HOURS = 24
+
+def country_of(server):
+    try:
+        ip = socket.gethostbyname(server)
+        data = json.loads(urllib.request.urlopen(
+            f"https://api.country.is/{ip}", timeout=10).read())
+        return data.get("country") or "XX"
+    except Exception:
+        return "XX"
 
 def main():
     seen, configs, per_source = {}, [], {}
     for name, url in SOURCES:
         try:
-            body = fetcher.fetch(url)["body"]
-            parsed = parse_subscription(body)
+            parsed = parse_subscription(fetcher.fetch(url)["body"])
         except Exception as e:
             print(f"{name}: fetch failed {e}"); per_source[name] = 0; continue
         per_source[name] = len(parsed)
         for c in parsed:
             if c["fingerprint"] not in seen:
                 seen[c["fingerprint"]] = c; configs.append(c)
-    print(f"unique configs: {len(configs)} from {per_source}")
-    # Iran-verified sources first, then the rest; cap the test batch
-    batch = configs[:MAX_TEST]
-    def check(c):
-        tcp = tester.tcp_test(c["server"], c["port"], timeout=4)
-        if not tcp["ok"]: return c, None
-        res = tester.xray_test(c["raw"], timeout=10)
-        return c, res
-    healthy = []
-    with ThreadPoolExecutor(max_workers=CONCURRENCY) as ex:
-        for c, res in ex.map(check, batch):
-            if res and res["ok"]:
-                healthy.append((res["latency_ms"], c))
-    healthy.sort(key=lambda x: x[0])
-    print(f"healthy: {len(healthy)}/{len(batch)} tested")
-    # speed-test the 150 lowest-latency configs; rank by real throughput
-    candidates = healthy[:150]
-    def speed(item):
-        latency, c = item
-        return latency, c, tester.speed_test(c["raw"], timeout=15)
-    with ThreadPoolExecutor(max_workers=25) as ex:
-        measured = list(ex.map(speed, candidates))
-    measured.sort(key=lambda x: x[0])
-    print("top speeds Mbps:", [m[2] for m in measured[:10]])
-    speeds = {id(c): mbps for _, c, mbps in measured}
-    # output pool = ALL healthy configs latency-sorted, not just speed-tested 150
-    total_healthy = len(healthy)
-    os.makedirs("output", exist_ok=True)
-    # Shadowsocks only (only protocol pinging on Samad's Irancell).
-    # The GitHub runner is in the US, so pure latency ranking fills the list
-    # with US servers; cap each country so nearer countries get in too.
-    ss_pool = [(l, c) for l, c in healthy if c["protocol"] == "shadowsocks"][:500]
-    # simple country-based names: SS-DE-1, SS-NL-2, ...
-    import socket as _socket, urllib.request as _ur
-    def _country_map(pool):
-        ips = {}
-        for _, c in pool:
-            try: ips[c["server"]] = _socket.gethostbyname(c["server"])
-            except Exception: ips[c["server"]] = None
-        uniq = sorted({ip for ip in ips.values() if ip})
-        cc = {}
-        def _lookup(ip):
-            try:
-                data = json.loads(_ur.urlopen(
-                    f"https://api.country.is/{ip}", timeout=10).read())
-                return ip, data.get("country") or "XX"
-            except Exception:
-                return ip, "XX"
-        with ThreadPoolExecutor(max_workers=20) as ex:
-            for ip, code in ex.map(_lookup, uniq):
-                cc[ip] = code
-        return {srv: cc.get(ip, "XX") for srv, ip in ips.items()}
-    countries = _country_map(ss_pool)
-    main_pool, per_country = [], {}
-    for latency, c in ss_pool:
-        cc = countries.get(c["server"], "XX")
+    # Shadowsocks only: the only protocol that pinged on Samad's Irancell
+    pool = [c for c in configs if c["protocol"] == "shadowsocks"]
+    print(f"unique {len(configs)}, shadowsocks pool {len(pool)}, sources {per_source}")
+
+    state = {}
+    if os.path.exists(STATE_PATH):
+        try: state = json.load(open(STATE_PATH))
+        except Exception: state = {}
+    now = time.time()
+    # test the least-recently-tested configs first (rotation across runs)
+    pool.sort(key=lambda c: state.get(c["fingerprint"], {}).get("tested_at", 0))
+    batch = pool[:BUDGET]
+
+    def tci_test(c):
+        try:
+            res = globalping.tcp_ping_measurement(c["server"], c["port"],
+                                                  asn=58224, country="IR", limit=1)
+            if res and res[0]["asn"] == 58224:
+                return c, bool(res[0]["ok"]), res[0]["latency_ms"]
+            return c, False, None
+        except Exception as e:
+            print("globalping error", type(e).__name__)
+            return c, False, None
+
+    tested_ok = 0
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        for c, ok, ms in ex.map(tci_test, batch):
+            state[c["fingerprint"]] = dict(
+                raw=c["raw"].split("#")[0], server=c["server"], port=c["port"],
+                ok=ok, tci_ms=ms, tested_at=now)
+            tested_ok += ok
+    print(f"TCI tested {len(batch)}, reachable {tested_ok}")
+
+    # drop state for configs no longer in any source or stale > 7 days
+    alive = {c["fingerprint"] for c in pool}
+    state = {fp: v for fp, v in state.items()
+             if fp in alive and now - v["tested_at"] < 7 * 86400}
+
+    fresh = [(v["tci_ms"] or 9999, v) for v in state.values()
+             if v["ok"] and now - v["tested_at"] < FRESH_HOURS * 3600]
+    fresh.sort(key=lambda x: x[0])
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        countries = list(ex.map(lambda item: country_of(item[1]["server"]),
+                                fresh[:MAX_OUTPUT * 2]))
+    lines, counters, per_country = [], {}, {}
+    for (ms, v), cc in zip(fresh, countries):
         if per_country.get(cc, 0) >= 25: continue
         per_country[cc] = per_country.get(cc, 0) + 1
-        main_pool.append((latency, c))
-        if len(main_pool) >= MAX_OUTPUT: break
-    print("output countries:", per_country)
-    counters = {}
-    lines = []
-    for latency, c in main_pool:
-        raw = c["raw"].split("#")[0]
-        cc = countries.get(c["server"], "XX")
         counters[cc] = counters.get(cc, 0) + 1
-        lines.append(f"{raw}#SS-{cc}-{counters[cc]}")
+        lines.append(f"{v['raw']}#SS-{cc}-{counters[cc]}")
+        if len(lines) >= MAX_OUTPUT: break
+
+    os.makedirs("output", exist_ok=True)
     with open("output/sub.txt", "w") as f:
         f.write(base64.b64encode("\n".join(lines).encode()).decode())
     with open("output/sub-plain.txt", "w") as f:
         f.write("\n".join(lines))
-    # Iran reachability: TCP ping from the TCI probe via Globalping (budget 50/run)
-    iran_lines = []
-    try:
-        from app import globalping
-        top = measured[:50]
-        def tci(item):
-            latency, c, mbps = item
-            try:
-                res = globalping.tcp_ping_measurement(c["server"], c["port"],
-                                                      asn=58224, country="IR", limit=1)
-                ok = bool(res and res[0]["ok"] and res[0]["asn"] == 58224)
-                return item, ok, (res[0]["latency_ms"] if res else None)
-            except Exception:
-                return item, False, None
-        with ThreadPoolExecutor(max_workers=10) as ex:
-            for (latency, c, mbps), ok, tci_ms in ex.map(tci, top):
-                if ok:
-                    raw = c["raw"].split("#")[0]
-                    iran_lines.append(f"{raw}#{c['protocol']}-{mbps}Mbps-tci{int(tci_ms)}ms")
-        print(f"TCI reachable: {len(iran_lines)}/50")
-    except Exception as e:
-        print("globalping step failed", e)
-    with open("output/sub-iran.txt", "w") as f:
-        f.write(base64.b64encode("\n".join(iran_lines).encode()).decode())
+    with open(STATE_PATH, "w") as f:
+        json.dump(state, f)
     stats = dict(updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                 sources=per_source, unique=len(configs),
-                 tested=len(batch), healthy=total_healthy,
-                 output=len(lines), tci_reachable=len(iran_lines))
+                 sources=per_source, unique=len(configs), ss_pool=len(pool),
+                 tci_tested=len(batch), tci_reachable_this_run=tested_ok,
+                 fresh_reachable=len(fresh), output=len(lines),
+                 countries=per_country)
     with open("output/stats.json", "w") as f:
         json.dump(stats, f, indent=2)
     print(json.dumps(stats))
