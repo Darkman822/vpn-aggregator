@@ -70,15 +70,16 @@ def main():
             except Exception: ips[c["server"]] = None
         uniq = sorted({ip for ip in ips.values() if ip})
         cc = {}
-        for i in range(0, len(uniq), 100):
+        def _lookup(ip):
             try:
-                req = _ur.Request("http://ip-api.com/batch?fields=query,countryCode",
-                    data=json.dumps(uniq[i:i+100]).encode(),
-                    headers={"Content-Type": "application/json"})
-                for row in json.loads(_ur.urlopen(req, timeout=20).read()):
-                    cc[row["query"]] = row.get("countryCode") or "XX"
+                data = json.loads(_ur.urlopen(
+                    f"https://api.country.is/{ip}", timeout=10).read())
+                return ip, data.get("country") or "XX"
             except Exception:
-                pass
+                return ip, "XX"
+        with ThreadPoolExecutor(max_workers=20) as ex:
+            for ip, code in ex.map(_lookup, uniq):
+                cc[ip] = code
         return {srv: cc.get(ip, "XX") for srv, ip in ips.items()}
     countries = _country_map(main_pool)
     counters = {}
