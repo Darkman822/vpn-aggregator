@@ -15,7 +15,7 @@ SOURCES = [
 ]
 MAX_TEST = int(os.environ.get("MAX_TEST", "3000"))
 CONCURRENCY = int(os.environ.get("CONCURRENCY", "50"))
-MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "50"))
+MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
 
 def main():
     seen, configs, per_source = {}, [], {}
@@ -51,7 +51,7 @@ def main():
         return latency, c, tester.speed_test(c["raw"], timeout=15)
     with ThreadPoolExecutor(max_workers=25) as ex:
         measured = list(ex.map(speed, candidates))
-    measured.sort(key=lambda x: (-(x[2] or 0), x[0]))
+    measured.sort(key=lambda x: x[0])
     print("top speeds Mbps:", [m[2] for m in measured[:10]])
     healthy = [(lat, c) for lat, c, _ in measured]
     speeds = {id(c): mbps for _, c, mbps in measured}
