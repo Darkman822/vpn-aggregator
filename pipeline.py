@@ -17,7 +17,7 @@ SOURCES = [
     ("barry-far Sub1", "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt"),
     ("SylphNet", "https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/refs/heads/main/sub/sub.txt"),
 ]
-BUDGET = int(os.environ.get("GLOBALPING_BUDGET", "200"))
+BUDGET = int(os.environ.get("GLOBALPING_BUDGET", "450" if os.environ.get("GLOBALPING_TOKEN") else "200"))
 MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
 STATE_PATH = "output/state.json"
 FRESH_HOURS = 24
