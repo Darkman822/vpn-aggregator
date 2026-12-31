@@ -53,8 +53,9 @@ def main():
         measured = list(ex.map(speed, candidates))
     measured.sort(key=lambda x: x[0])
     print("top speeds Mbps:", [m[2] for m in measured[:10]])
-    healthy = [(lat, c) for lat, c, _ in measured]
     speeds = {id(c): mbps for _, c, mbps in measured}
+    # output pool = ALL healthy configs latency-sorted, not just speed-tested 150
+    total_healthy = len(healthy)
     os.makedirs("output", exist_ok=True)
     lines = []
     for latency, c in healthy[:MAX_OUTPUT]:
@@ -92,7 +93,7 @@ def main():
         f.write(base64.b64encode("\n".join(iran_lines).encode()).decode())
     stats = dict(updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                  sources=per_source, unique=len(configs),
-                 tested=len(batch), healthy=len(healthy),
+                 tested=len(batch), healthy=total_healthy,
                  output=len(lines), tci_reachable=len(iran_lines))
     with open("output/stats.json", "w") as f:
         json.dump(stats, f, indent=2)
