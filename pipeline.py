@@ -55,23 +55,38 @@ def main():
     pool.sort(key=lambda c: state.get(c["fingerprint"], {}).get("tested_at", 0))
     batch = pool[:BUDGET]
 
-    def tci_test(c):
+    # pick live Iran probes: TCI first, then Rightel, then other Iranian
+    # eyeball networks. Never substitute silently: stats record which ASN.
+    probes = globalping.fetch_probes("IR")
+    eyeball = [p for p in probes if "eyeball-network" in (p["tags"] or "")]
+    priority = {58224: 0, 57218: 1}
+    eyeball.sort(key=lambda p: priority.get(p["asn"], 2))
+    probe_asns = []
+    for p in eyeball:
+        if p["asn"] not in probe_asns: probe_asns.append(p["asn"])
+    print("Iran probe ASNs:", probe_asns)
+    if not probe_asns:
+        print("no Iran probe online; keeping previous output untouched")
+        return
+    def tci_test(item):
+        idx, c = item
+        asn = probe_asns[idx % len(probe_asns)]
         try:
             res = globalping.tcp_ping_measurement(c["server"], c["port"],
-                                                  asn=58224, country="IR", limit=1)
-            if res and res[0]["asn"] == 58224:
-                return c, bool(res[0]["ok"]), res[0]["latency_ms"]
-            return c, False, None
+                                                  asn=asn, country="IR", limit=1)
+            if res and res[0]["asn"] == asn:
+                return c, bool(res[0]["ok"]), res[0]["latency_ms"], asn
+            return c, False, None, asn
         except Exception as e:
             print("globalping error", type(e).__name__)
-            return c, False, None
+            return c, False, None, asn
 
     tested_ok = 0
     with ThreadPoolExecutor(max_workers=20) as ex:
-        for c, ok, ms in ex.map(tci_test, batch):
+        for c, ok, ms, asn in ex.map(tci_test, enumerate(batch)):
             state[c["fingerprint"]] = dict(
                 raw=c["raw"].split("#")[0], server=c["server"], port=c["port"],
-                ok=ok, tci_ms=ms, tested_at=now)
+                ok=ok, tci_ms=ms, tested_at=now, probe_asn=asn)
             tested_ok += ok
     print(f"TCI tested {len(batch)}, reachable {tested_ok}")
 
@@ -105,7 +120,7 @@ def main():
                  sources=per_source, unique=len(configs), ss_pool=len(pool),
                  tci_tested=len(batch), tci_reachable_this_run=tested_ok,
                  fresh_reachable=len(fresh), output=len(lines),
-                 countries=per_country)
+                 countries=per_country, probe_asns=probe_asns)
     with open("output/stats.json", "w") as f:
         json.dump(stats, f, indent=2)
     print(json.dumps(stats))
