@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T09:39:12Z",
+  "updated_at": "2026-12-31T09:46:48Z",
   "sources": {
     "morpheusadam verified-iran": 47,
     "0xRadikal iran": 126,
@@ -8,7 +8,7 @@
     "SylphNet": 1836
   },
   "unique": 2676,
-  "tested": 600,
-  "healthy": 483,
-  "output": 100
+  "tested": 2676,
+  "healthy": 150,
+  "output": 50
 }
