@@ -57,10 +57,10 @@ def main():
     # output pool = ALL healthy configs latency-sorted, not just speed-tested 150
     total_healthy = len(healthy)
     os.makedirs("output", exist_ok=True)
-    # previous mixed latency-ranked output, minus protocols that did not ping
-    # on Samad's Irancell (vless/vmess); keep the original top-100 window
-    window = healthy[:MAX_OUTPUT]
-    main_pool = [(l, c) for l, c in window if c["protocol"] == "shadowsocks"]
+    # Shadowsocks only (only protocol pinging on Samad's Irancell).
+    # The GitHub runner is in the US, so pure latency ranking fills the list
+    # with US servers; cap each country so nearer countries get in too.
+    ss_pool = [(l, c) for l, c in healthy if c["protocol"] == "shadowsocks"][:500]
     # simple country-based names: SS-DE-1, SS-NL-2, ...
     import socket as _socket, urllib.request as _ur
     def _country_map(pool):
@@ -81,7 +81,15 @@ def main():
             for ip, code in ex.map(_lookup, uniq):
                 cc[ip] = code
         return {srv: cc.get(ip, "XX") for srv, ip in ips.items()}
-    countries = _country_map(main_pool)
+    countries = _country_map(ss_pool)
+    main_pool, per_country = [], {}
+    for latency, c in ss_pool:
+        cc = countries.get(c["server"], "XX")
+        if per_country.get(cc, 0) >= 25: continue
+        per_country[cc] = per_country.get(cc, 0) + 1
+        main_pool.append((latency, c))
+        if len(main_pool) >= MAX_OUTPUT: break
+    print("output countries:", per_country)
     counters = {}
     lines = []
     for latency, c in main_pool:
