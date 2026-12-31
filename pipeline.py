@@ -52,8 +52,14 @@ def main():
         except Exception: state = {}
     now = time.time()
     # test the least-recently-tested configs first (rotation across runs)
-    pool.sort(key=lambda c: state.get(c["fingerprint"], {}).get("tested_at", 0))
-    batch = pool[:BUDGET]
+    # retest current winners first (dead ones drop fast), then rotate the rest
+    winners = [c for c in pool
+               if state.get(c["fingerprint"], {}).get("ok")
+               and now - state[c["fingerprint"]]["tested_at"] < FRESH_HOURS * 3600]
+    winners.sort(key=lambda c: state[c["fingerprint"]]["tci_ms"] or 9999)
+    rest = [c for c in pool if c not in winners]
+    rest.sort(key=lambda c: state.get(c["fingerprint"], {}).get("tested_at", 0))
+    batch = winners[:80] + rest[:BUDGET - min(80, len(winners))]
 
     # pick live Iran probes: TCI first, then Rightel, then other Iranian
     # eyeball networks. Never substitute silently: stats record which ASN.
