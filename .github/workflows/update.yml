@@ -1,7 +1,7 @@
 name: update-subscription
 on:
   schedule:
-    - cron: '17,47 * * * *'   # every 30 minutes
+    - cron: '23 * * * *'   # hourly (Globalping rate budget)
   workflow_dispatch:
 permissions:
   contents: write
