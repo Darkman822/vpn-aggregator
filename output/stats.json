@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T09:46:48Z",
+  "updated_at": "2026-12-31T09:50:27Z",
   "sources": {
     "morpheusadam verified-iran": 47,
     "0xRadikal iran": 126,
@@ -10,5 +10,6 @@
   "unique": 2676,
   "tested": 2676,
   "healthy": 150,
-  "output": 50
+  "output": 50,
+  "tci_reachable": 4
 }
