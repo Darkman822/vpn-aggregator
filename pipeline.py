@@ -126,6 +126,10 @@ def main():
         if len(lines) >= MAX_OUTPUT: break
 
     os.makedirs("output", exist_ok=True)
+    if not lines and os.path.exists("output/sub.txt") and os.path.getsize("output/sub.txt") > 10:
+        print("empty result (likely Globalping rate limit); keeping previous output")
+        with open(STATE_PATH, "w") as f: json.dump(state, f)
+        return
     with open("output/sub.txt", "w") as f:
         f.write(base64.b64encode("\n".join(lines).encode()).decode())
     with open("output/sub-plain.txt", "w") as f:
