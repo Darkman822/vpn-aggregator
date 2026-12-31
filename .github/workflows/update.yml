@@ -1,0 +1,31 @@
+name: update-subscription
+on:
+  schedule:
+    - cron: '17,47 * * * *'   # every 30 minutes
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download Xray-core
+        run: |
+          mkdir -p bin
+          curl -sL -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          unzip -o -q /tmp/xray.zip xray -d bin && chmod +x bin/xray
+      - name: Fetch, test and build subscription
+        run: python pipeline.py
+      - name: Commit output
+        run: |
+          git config user.name "aggregator-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add output/
+          git diff --cached --quiet || git commit -m "update subscription $(date -u +%FT%TZ)"
+          git push
