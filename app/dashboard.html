@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VPN Aggregator</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2132;--tx:#e8ecf4;--mut:#93a0b8;--acc:#4da3ff;--ok:#35c759;--bad:#ff453a;--warn:#ffb340}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:16px 20px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:19px;margin:0}main{padding:0 20px 30px;max-width:1100px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.card{background:var(--card);border-radius:12px;padding:14px}.card b{font-size:24px;display:block}
+.card span{color:var(--mut);font-size:13px}
+section{background:var(--card);border-radius:12px;padding:16px;margin:14px 0}
+h2{font-size:16px;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:7px 6px;border-bottom:1px solid #2a3349;text-align:right;direction:ltr}
+th{color:var(--mut);font-weight:600}.ltr{direction:ltr;unicode-bidi:embed}
+input,select,button{background:#0f1420;color:var(--tx);border:1px solid #2a3349;border-radius:8px;padding:8px 10px;font-size:14px}
+button{background:var(--acc);border:0;color:#fff;cursor:pointer}button.ghost{background:#2a3349}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row input{flex:1;min-width:140px}
+.pill{padding:2px 9px;border-radius:99px;font-size:12px}
+.healthy{background:#12351f;color:var(--ok)}.dead{background:#3d1714;color:var(--bad)}
+.degraded{background:#3a2c10;color:var(--warn)}.pending{background:#2a3349;color:var(--mut)}
+.note{color:var(--mut);font-size:13px;line-height:1.9}code{direction:ltr;unicode-bidi:embed;background:#0f1420;padding:2px 6px;border-radius:6px}
+#login{max-width:340px;margin:12vh auto}
+</style></head><body>
+<div id="login" style="display:none"><section>
+<h2>ورود به داشبورد</h2>
+<div class="row"><input id="u" placeholder="نام کاربری"></div>
+<div class="row"><input id="p" type="password" placeholder="رمز عبور"></div>
+<div class="row"><button onclick="login()">ورود</button></div>
+<p class="note" id="loginErr"></p></section></div>
+
+<div id="app" style="display:none">
+<header><h1>🛰️ VPN Subscription Aggregator</h1>
+<button class="ghost" onclick="logout()">خروج</button></header>
+<main>
+<div class="cards" id="stats"></div>
+
+<section><h2>اپراتورها (Globalping)</h2><div id="operators" class="note">در حال بارگذاری…</div>
+<p class="note">تست Globalping فقط دسترس‌پذیری TCP سرور از شبکه Probe را ثابت می‌کند، نه handshake تونل VPN.
+تست واقعی تونل با Xray-core از روی VPS آلمان انجام می‌شود.</p></section>
+
+<section><h2>منابع ورودی</h2>
+<div class="row"><input id="srcName" placeholder="نام منبع">
+<input id="srcUrl" placeholder="Subscription URL" class="ltr">
+<button onclick="addSource()">افزودن</button>
+<button class="ghost" onclick="syncAll()">Refresh همه</button></div>
+<table><thead><tr><th>نام</th><th>کانفیگ</th><th>وضعیت</th><th>آخرین دریافت</th><th></th></tr></thead>
+<tbody id="sources"></tbody></table></section>
+
+<section><h2>کانفیگ‌ها</h2>
+<div class="row"><input id="q" placeholder="جست‌وجو…" oninput="loadConfigs()">
+<select id="fStatus" onchange="loadConfigs()"><option value="">همه وضعیت‌ها</option>
+<option>healthy</option><option>degraded</option><option>dead</option><option>pending</option></select>
+<select id="fProto" onchange="loadConfigs()"><option value="">همه پروتکل‌ها</option>
+<option>vless</option><option>vmess</option><option>trojan</option><option>shadowsocks</option></select>
+<button onclick="healthCheck()">اجرای تست همه</button></div>
+<table><thead><tr><th>نام</th><th>پروتکل</th><th>سرور</th><th>وضعیت</th><th>Latency</th><th>آخرین تست</th></tr></thead>
+<tbody id="configs"></tbody></table></section>
+
+<section><h2>خروجی Subscription</h2>
+<p class="note">لینک خروجی ثابت است و خودکار به‌روز می‌شود؛ فقط کانفیگ‌های سالم داخلش هستند.</p>
+<div class="row"><input id="outUrl" readonly class="ltr">
+<button onclick="copyOut()">کپی</button>
+<button class="ghost" onclick="rotateToken()">تعویض توکن</button></div></section>
+
+<section><h2>لاگ خطاها</h2><div id="errors" class="note">—</div></section>
+</main></div>
+
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});
+ if(r.status===401){showLogin();throw new Error('auth')} return r.json()}
+function showLogin(){$('login').style.display='block';$('app').style.display='none'}
+async function login(){const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({username:$('u').value,password:$('p').value})});
+ if(r.ok){$('login').style.display='none';$('app').style.display='block';loadAll()}
+ else $('loginErr').textContent='نام کاربری یا رمز اشتباه است'}
+async function logout(){await fetch('/api/logout',{method:'POST'});showLogin()}
+async function loadAll(){loadStats();loadOperators();loadSources();loadConfigs();loadOutput();loadErrors()}
+async function loadStats(){const s=await api('/api/stats');
+ $('stats').innerHTML=[['کل کانفیگ',s.total||0],['سالم',s.healthy||0],['خراب',s.dead||0],
+ ['در انتظار تست',s.pending||0],['منابع ورودی',s.sources||0],['آخرین به‌روزرسانی',s.last_update||'—']]
+ .map(([k,v])=>`<div class="card"><b>${v}</b><span>${k}</span></div>`).join('')}
+async function loadOperators(){const o=await api('/api/operators');
+ $('operators').innerHTML=o.map(x=>`<div>${x.name}: <b>${x.available?('Probe فعال — موفق '+x.ok+' / ناموفق '+x.fail):'Unavailable'}</b></div>`).join('')}
+async function loadSources(){const s=await api('/api/sources');
+ $('sources').innerHTML=s.map(x=>`<tr><td>${x.name}</td><td>${x.config_count}</td>
+ <td>${x.last_status||'—'}${x.last_error?' ⚠️':''}</td><td>${x.last_fetch_at||'—'}</td>
+ <td><button class="ghost" onclick="syncOne(${x.id})">Refresh</button>
+ <button class="ghost" onclick="delSource(${x.id})">حذف</button></td></tr>`).join('')||'<tr><td>منبعی نیست</td></tr>'}
+async function addSource(){await api('/api/sources',{method:'POST',body:JSON.stringify(
+ {name:$('srcName').value,url:$('srcUrl').value})});$('srcName').value=$('srcUrl').value='';loadAll()}
+async function delSource(id){if(confirm('حذف شود؟')){await api('/api/sources/'+id,{method:'DELETE'});loadAll()}}
+async function syncOne(id){await api('/api/sources/'+id+'/sync',{method:'POST'});loadAll()}
+async function syncAll(){await api('/api/sync',{method:'POST'});loadAll()}
+async function loadConfigs(){const p=new URLSearchParams({q:$('q').value,status:$('fStatus').value,protocol:$('fProto').value});
+ const c=await api('/api/configs?'+p);
+ $('configs').innerHTML=c.map(x=>`<tr><td>${x.name||'—'}</td><td>${x.protocol}</td>
+ <td>${x.server}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
+ <td>${x.last_latency_ms?Math.round(x.last_latency_ms)+'ms':'—'}</td><td>${x.last_test_at||'—'}</td></tr>`).join('')
+ ||'<tr><td>کانفیگی نیست</td></tr>'}
+async function healthCheck(){await api('/api/health-check',{method:'POST'});loadAll()}
+async function loadOutput(){const o=await api('/api/output');$('outUrl').value=location.origin+o.path}
+function copyOut(){$('outUrl').select();navigator.clipboard.writeText($('outUrl').value)}
+async function rotateToken(){if(confirm('توکن عوض شود؟ لینک قبلی از کار می‌افتد.')){
+ await api('/api/output/rotate',{method:'POST'});loadOutput()}}
+async function loadErrors(){const e=await api('/api/errors');
+ $('errors').innerHTML=e.map(x=>`<div class="ltr">${x.tested_at} · ${x.kind} · ${x.error||''}</div>`).join('')||'خطایی نیست'}
+api('/api/stats').then(()=>{$('app').style.display='block';loadAll()}).catch(()=>{});
+</script></body></html>
