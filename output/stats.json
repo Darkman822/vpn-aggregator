@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T22:29:34Z",
+  "updated_at": "2026-12-31T22:32:54Z",
   "sources": {
     "morpheusadam verified-iran": 46,
     "0xRadikal iran": 182,
@@ -10,8 +10,29 @@
   "unique": 1210,
   "ss_pool": 725,
   "tci_tested": 200,
-  "tci_reachable_this_run": 0,
-  "fresh_reachable": 0,
-  "output": 0,
-  "countries": {}
+  "tci_reachable_this_run": 81,
+  "fresh_reachable": 81,
+  "output": 66,
+  "countries": {
+    "DE": 4,
+    "FR": 5,
+    "GB": 10,
+    "NL": 6,
+    "US": 25,
+    "AT": 1,
+    "IE": 1,
+    "FI": 1,
+    "ES": 1,
+    "IL": 1,
+    "SG": 1,
+    "BR": 1,
+    "JP": 9
+  },
+  "probe_asns": [
+    34918,
+    42337,
+    49100,
+    216074,
+    206065
+  ]
 }
