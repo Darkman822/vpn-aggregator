@@ -7,7 +7,7 @@ each hourly run tests the next slice within Globalping's rate budget
 import base64, json, os, socket, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from concurrent.futures import ThreadPoolExecutor
-from app import fetcher, globalping
+from app import fetcher, globalping, tester
 from app.parser import parse_subscription
 
 SOURCES = [
@@ -46,6 +46,15 @@ def main():
     pool = [c for c in configs if c["protocol"] == "shadowsocks"]
     print(f"unique {len(configs)}, shadowsocks pool {len(pool)}, sources {per_source}")
 
+    # Stage 1: real tunnel test (config validity is location-independent:
+    # credentials, handshake, traffic). Stage 2 below: Iran reachability.
+    def tunnel(c):
+        tcp = tester.tcp_test(c["server"], c["port"], timeout=4)
+        if not tcp["ok"]: return c, False
+        return c, bool(tester.xray_test(c["raw"], timeout=10)["ok"])
+    with ThreadPoolExecutor(max_workers=50) as ex:
+        pool = [c for c, ok in ex.map(tunnel, pool) if ok]
+    print(f"tunnel-valid shadowsocks: {len(pool)}")
     state = {}
     if os.path.exists(STATE_PATH):
         try: state = json.load(open(STATE_PATH))
