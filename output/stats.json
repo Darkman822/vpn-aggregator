@@ -1,32 +1,33 @@
 {
-  "updated_at": "2027-01-02T01:32:22Z",
+  "updated_at": "2027-01-02T03:11:15Z",
   "sources": {
     "morpheusadam verified-iran": 42,
-    "0xRadikal iran": 162,
+    "0xRadikal iran": 169,
     "CAA iran-verified": 307,
     "barry-far Sub1": 287,
     "SylphNet": 987,
     "CNT-Cafe iran-gated": 190
   },
-  "unique": 1847,
-  "ss_pool": 666,
+  "unique": 1843,
+  "ss_pool": 658,
   "tci_tested": 450,
-  "tci_reachable_this_run": 52,
-  "fresh_reachable": 47,
-  "output": 47,
+  "tci_reachable_this_run": 81,
+  "fresh_reachable": 73,
+  "output": 59,
   "countries": {
-    "DE": 1,
-    "GB": 19,
+    "DE": 3,
+    "GB": 25,
+    "NL": 2,
+    "CH": 1,
     "FR": 1,
-    "AT": 1,
-    "NL": 1,
+    "ES": 1,
     "IL": 1,
-    "US": 23
+    "US": 25
   },
   "probe_asns": [
+    42337,
     202468,
     34918,
-    42337,
     48715
   ]
 }
