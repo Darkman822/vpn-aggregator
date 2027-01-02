@@ -17,6 +17,8 @@ SOURCES = [
     ("barry-far Sub1", "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt"),
     ("SylphNet", "https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/refs/heads/main/sub/sub.txt"),
     ("CNT-Cafe iran-gated", "https://raw.githubusercontent.com/CNT-Cafe/Public-Configs/main/%E2%9C%A7%20Public%20Configs"),
+    ("penij iran-tested", "https://raw.githubusercontent.com/penij/v2ray/main/PenVPN.txt"),
+    ("CoreForge iran-reachable", "https://raw.githubusercontent.com/paranoideveloper/CoreForge-Collector2/main/subscription_base64.txt"),
 ]
 BUDGET = int(os.environ.get("GLOBALPING_BUDGET", "450" if os.environ.get("GLOBALPING_TOKEN") else "200"))
 MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", "100"))
